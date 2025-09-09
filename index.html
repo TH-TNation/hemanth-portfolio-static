@@ -1,0 +1,567 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Hemanth T — Portfolio (3D Intro)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <!-- Tailwind via CDN (no build) -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    html, body, #root { height: 100%; }
+    body { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
+  </style>
+
+  <!-- ESM import map (no installs) -->
+  <script type="importmap">
+  {
+    "imports": {
+      "react": "https://esm.sh/react@18",
+      "react-dom": "https://esm.sh/react-dom@18",
+      "react-dom/client": "https://esm.sh/react-dom@18/client",
+      "three": "https://esm.sh/three@0.159.0",
+      "@react-three/fiber": "https://esm.sh/@react-three/fiber@8.15.10?deps=react@18,three@0.159.0",
+      "@react-three/drei": "https://esm.sh/@react-three/drei@9.106.0?deps=react@18,three@0.159.0,@react-three/fiber@8.15.10",
+      "framer-motion": "https://esm.sh/framer-motion@11"
+    }
+  }
+  </script>
+</head>
+<body class="bg-slate-900 text-slate-100">
+  <div id="root"></div>
+
+  <script type="module">
+    import React, { useEffect, useMemo, useRef, useState } from "react";
+    import { createRoot } from "react-dom/client";
+    import { motion } from "framer-motion";
+    import * as THREE from "three";
+    import { Canvas, useFrame } from "@react-three/fiber";
+    import { OrbitControls, Text } from "@react-three/drei";
+
+    /******************************
+     * Opening 3D Animation Scene *
+     ******************************/
+    function BinaryParticles({ count = 120, start = new THREE.Vector3(0, 0, 0) }) {
+      const group = useRef(null);
+      const velocities = useMemo(() => {
+        return Array.from({ length: count }).map(() => {
+          const dir = new THREE.Vector3(Math.random() - 0.5, (Math.random() - 0.5) * 0.8, Math.random() - 0.5)
+            .normalize()
+            .multiplyScalar(4 + Math.random() * 3);
+          return { dir, life: 0, ttl: 2.2 + Math.random() * 1.2, text: Math.random() > 0.5 ? "0" : "1" };
+        });
+      }, [count]);
+
+      useFrame((_, delta) => {
+        if (!group.current) return;
+        const children = group.current.children;
+        for (let i = 0; i < children.length; i++) {
+          const child = children[i];
+          const v = velocities[i];
+          if (!v) continue;
+          v.life += delta;
+          const dist = Math.max(0, v.life);
+          child.position.copy(start).add(v.dir.clone().multiplyScalar(dist));
+          const fade = 1 - Math.min(1, v.life / v.ttl);
+          // Material could be an array or a single material
+          const mat = child.material;
+          if (Array.isArray(mat)) {
+            mat.forEach(m => { m.transparent = true; m.opacity = Math.max(0, fade); });
+          } else if (mat) {
+            mat.transparent = true;
+            mat.opacity = Math.max(0, fade);
+          }
+          child.rotation.z += delta * (Math.random() > 0.5 ? 1 : -1);
+        }
+      });
+
+      return (
+        <group ref={group}>
+          {velocities.map((v, i) => (
+            <Text key={i} fontSize={0.32} color="#7fffd4" position={[0, 0, 0]}>
+              {v.text}
+            </Text>
+          ))}
+        </group>
+      );
+    }
+
+    function CloudIcon() {
+      return (
+        <mesh position={[-6, 0, 0]}>
+          <icosahedronGeometry args={[1.1, 1]} />
+          <meshStandardMaterial emissive="#67e8f9" color="#0ea5e9" emissiveIntensity={1.2} metalness={0.3} roughness={0.2} />
+        </mesh>
+      );
+    }
+
+    function DatabaseIcon() {
+      return (
+        <group position={[6, 0, 0]}>
+          <mesh>
+            <cylinderGeometry args={[1, 1, 2, 32]} />
+            <meshStandardMaterial emissive="#f87171" color="#ef4444" emissiveIntensity={1.2} metalness={0.4} roughness={0.25} />
+          </mesh>
+          <mesh position={[0, 1, 0]}>
+            <torusGeometry args={[1, 0.1, 16, 48]} />
+            <meshStandardMaterial emissive="#fecaca" color="#ef4444" emissiveIntensity={0.7} />
+          </mesh>
+          <mesh position={[0, -1, 0]}>
+            <torusGeometry args={[1, 0.1, 16, 48]} />
+            <meshStandardMaterial emissive="#fecaca" color="#ef4444" emissiveIntensity={0.7} />
+          </mesh>
+        </group>
+      );
+    }
+
+    function Beam({ side = "left", progress = 0 }) {
+      const length = THREE.MathUtils.lerp(0, 6, progress);
+      const scaleX = length;
+      const originX = side === "left" ? -6 + length / 2 : 6 - length / 2;
+      const grad = side === "left" ? new THREE.Color("#22d3ee") : new THREE.Color("#ef4444");
+      return (
+        <mesh position={[originX, 0, 0]}>
+          <boxGeometry args={[scaleX, 0.1, 0.1]} />
+          <meshStandardMaterial emissive={grad} color={grad} emissiveIntensity={2} />
+        </mesh>
+      );
+    }
+
+    function CollisionSphere({ t }) {
+      const s = Math.max(0, Math.min(8, (t - 2) * 4));
+      const opacity = Math.max(0, 1 - (t - 2) / 2);
+      return (
+        <mesh position={[0, 0, 0]} scale={[s, s, s]}>
+          <sphereGeometry args={[0.15, 32, 32]} />
+          <meshBasicMaterial color={new THREE.Color("#ffffff")} transparent opacity={opacity} />
+        </mesh>
+      );
+    }
+
+    function DuelScene({ time }) {
+      const progress = Math.min(1, time / 1.4);
+      const showBurst = time > 1.5;
+      return (
+        <>
+          <ambientLight intensity={0.3} />
+          <pointLight position={[0, 2, 3]} intensity={1.2} color="#93c5fd" />
+          <CloudIcon />
+          <DatabaseIcon />
+          <Beam side="left" progress={progress} />
+          <Beam side="right" progress={progress} />
+          <CollisionSphere t={time} />
+          {showBurst && <BinaryParticles count={140} />}
+          <OrbitControls enableZoom={false} enablePan={false} />
+        </>
+      );
+    }
+
+    function Opening3D({ onComplete }) {
+      const [time, setTime] = useState(0);
+      const [opacity, setOpacity] = useState(1);
+      const doneRef = useRef(false);
+
+      useEffect(() => {
+        let frame;
+        const start = performance.now();
+        const tick = () => {
+          const t = (performance.now() - start) / 1000;
+          setTime(t);
+          if (t > 4.8) setOpacity(o => Math.max(0, o - 0.04));
+          if (t > 5.8 && !doneRef.current) {
+            doneRef.current = true;
+            onComplete();
+          }
+          frame = requestAnimationFrame(tick);
+        };
+        frame = requestAnimationFrame(tick);
+        return () => cancelAnimationFrame(frame);
+      }, [onComplete]);
+
+      return (
+        <motion.div
+          initial={{ opacity: 1 }}
+          animate={{ opacity }}
+          className="fixed inset-0 z-[60] bg-black"
+          style={{ pointerEvents: opacity === 0 ? "none" : "auto" }}
+        >
+          <Canvas camera={{ position: [0, 0, 8], fov: 45 }}>
+            <color attach="background" args={["#000000"]} />
+            <DuelScene time={time} />
+          </Canvas>
+          <div className="absolute inset-0 flex items-end justify-center pb-16 select-none">
+            <div className="text-center">
+              <div className="text-slate-300 text-xs tracking-widest">INITIALIZING</div>
+              <div className="mt-1 h-1 w-40 bg-gradient-to-r from-teal-400 via-cyan-400 to-blue-500 animate-pulse rounded-full" />
+            </div>
+          </div>
+        </motion.div>
+      );
+    }
+
+    /***********************
+     * Portfolio UI (React) *
+     ***********************/
+    const theme = {
+      from: "from-teal-500",
+      via: "via-cyan-500",
+      to: "to-blue-500",
+      bg: "bg-gradient-to-br from-slate-900 via-slate-950 to-slate-900",
+      textMuted: "text-slate-300",
+      text: "text-slate-100",
+      card: "bg-white/5",
+      border: "border-white/10"
+    };
+    const gradient = `${theme.from} ${theme.via} ${theme.to}`;
+    const fadeUp = { hidden: { opacity: 0, y: 16 }, show: { opacity: 1, y: 0, transition: { duration: 0.5, ease: "easeOut" } } };
+    const stagger = { hidden: {}, show: { transition: { staggerChildren: 0.08, delayChildren: 0.05 } } };
+
+    const DATA = {
+      name: "Hemanth T",
+      title: "Senior Software Engineer — Data & Cloud",
+      location: "Atlanta, Georgia, USA",
+      email: "hemantht1966@gmail.com",
+      phone: "(984) 230 0123",
+      linkedin: "https://www.linkedin.com/in/hemanth-t1966-680065211",
+      summary: [
+        "Senior Software Engineer with 9 years in IT, specializing in Data Engineering and Cloud Solutions across AWS and GCP. I design cloud-native data platforms and pipelines, balancing performance, reliability, cost, and compliance in regulated industries.",
+        "I build real-time ingestion systems (Kafka/Kinesis), lakehouse architectures (Databricks, Delta, Snowflake), and secure, auditable data products that scale. I lead cross-functional teams to adopt CI/CD, observability, and governance that align roadmaps with business KPIs.",
+        "I mentor engineers, drive migrations, and enforce best practices (security, SLOs/SLAs, data quality), consistently tying engineering execution to measurable outcomes."
+      ]
+    };
+
+    const SKILLS = {
+      programming: ["Python", "Java", "JavaScript", "SQL", "Spark (PySpark/Spark SQL)", "REST APIs", "JSON"],
+      cloud: [
+        "AWS (S3, Glue, Lambda, Redshift, Kinesis, EMR)",
+        "GCP (BigQuery, Dataflow, Pub/Sub)",
+        "Kubernetes", "Docker", "Terraform", "Jenkins", "Git"
+      ],
+      warehousing: ["Snowflake", "Databricks", "Delta Lake", "PostgreSQL", "MySQL", "SQL Server"],
+      tools: ["Apache Kafka", "Airflow", "ServiceNow", "Microsoft Dynamics CRM", "CloudWatch", "Grafana", "Datadog", "Splunk", "Jira", "Confluence"],
+      soft: ["Team Leadership & Mentorship", "Cross-functional Collaboration", "Problem-Solving & Root Cause Analysis", "Communication & Documentation", "Cost Optimization & Governance"]
+    };
+
+    const PROJECTS = [
+      {
+        title: "Multi-Cloud Data Lakehouse — Prudential Financial",
+        context: "Prudential needed a unified enterprise data platform across AWS and GCP to support analytics and compliance.",
+        role: "Led the design of a multi-cloud lakehouse with workload isolation, lifecycle policies, and governed marts.",
+        tech: ["AWS S3", "GCP BigQuery", "Databricks", "Delta Lake", "Terraform", "Jenkins", "Docker", "Grafana"],
+        impact: ["Reduced reporting latency by ~45%", "Cut cloud costs by ~20% via right-sizing, partitioning, and caching", "Established auditable pipelines aligned with HIPAA and PCI-DSS"]
+      },
+      {
+        title: "Real-Time Healthcare Streaming — WellCare",
+        context: "Required sub-second ingestion for healthcare events while maintaining HIPAA compliance.",
+        role: "Architected Kafka pipelines with schema registry, idempotent consumers, and DLQ handling; optimized Snowflake workloads and Spark jobs (AQE).",
+        tech: ["Apache Kafka", "Snowflake", "Spark", "Jenkins", "Terraform"],
+        impact: ["Achieved 99.9% SLA uptime with sub-second event delivery", "Enabled near-real-time provider insights"]
+      },
+      {
+        title: "On-Prem to AWS Migration — Financial Data Systems",
+        context: "Legacy ETL needed migration to AWS with zero data loss.",
+        role: "Designed migration factories, dual-run parity checks, backfills, and rollback playbooks; implemented observability (SLIs/SLOs).",
+        tech: ["AWS S3", "Lambda", "Step Functions", "Snowflake", "CloudWatch", "Datadog"],
+        impact: ["Seamlessly migrated 50+ pipelines with zero downtime", "Modernized data lakes and improved scalability & reliability"]
+      },
+      {
+        title: "Scalable ETL Platform — Avya IT",
+        context: "Rapidly growing datasets required high-performance, governed ETL pipelines.",
+        role: "Built Spark/Delta pipelines with CDC (SCD2) and schema evolution; implemented Spark optimizations and metadata tracking.",
+        tech: ["Apache Spark", "Delta Lake", "AWS EMR", "S3", "Jenkins"],
+        impact: ["Improved throughput by ~60%", "Reduced job failures by ~40%", "Enhanced auditability via lineage & metadata"]
+      },
+      {
+        title: "Data Quality & Observability Framework — WellCare",
+        context: "Stakeholders lacked trust in datasets due to quality issues.",
+        role: "Implemented schema validation, anomaly detection, DLQ + replay, and dashboards for golden signals; built proactive runbooks.",
+        tech: ["Spark", "Kafka", "Datadog", "Grafana", "Splunk"],
+        impact: ["Reduced MTTR by ~30%", "Improved stakeholder trust and pipeline reliability"]
+      }
+    ];
+
+    const EXPERIENCE = [
+      {
+        role: "Sr Software Engineer", company: "Prudential Financial", dates: "May 2024 – Present", location: "Atlanta, GA",
+        bullets: [
+          "Define enterprise-wide data architecture standards, SLAs/SLOs, and roadmaps aligned to business and regulatory goals.",
+          "Lead adoption of lakehouse patterns across AWS & GCP with isolation and lifecycle policies.",
+          "Oversee multi-cloud CI/CD for data services (Jenkins, Git, Docker, Terraform).",
+          "Enforce security mapped to HIPAA & PCI-DSS; drive cost optimization and observability initiatives."
+        ]
+      },
+      {
+        role: "Sr Software Engineer", company: "WellCare", dates: "May 2023 – Apr 2024", location: "Tampa, FL",
+        bullets: [
+          "Architect ELT ecosystems with medallion layering, schema evolution, and reusable transformations.",
+          "Develop Kafka streaming with schema registry, backpressure controls, and sub-second ingestion SLAs.",
+          "Optimize Snowflake and Spark (AQE, caching) for cost and latency; implement platform CI/CD.",
+          "Build observability with CloudWatch, Grafana, Splunk; establish DQ frameworks and DLQs."
+        ]
+      },
+      {
+        role: "Sr Software Engineer", company: "Prudential Financial", dates: "Feb 2022 – Aug 2022", location: "Newark, NJ",
+        bullets: [
+          "Built real-time pipelines on Kafka/Kinesis with idempotent consumers & DLQs.",
+          "Engineered Snowflake (clustering, Streams/Tasks); optimized Databricks with AQE and Z-ORDER.",
+          "Implemented AWS data lakes (S3, Glue, Lambda, Step Functions) and governance standards."
+        ]
+      },
+      {
+        role: "Software Engineer", company: "Avya IT Pvt. Ltd.", dates: "Jul 2018 – Dec 2021", location: "Hyderabad, India",
+        bullets: [
+          "Batch ETL on Spark & Delta, CDC with SCD2, schema evolution, Spark optimizations.",
+          "EMR for on-demand compute; lineage/metadata for auditability; Jenkins + Docker for CI."
+        ]
+      },
+      {
+        role: "Associate Software Engineer", company: "Dhatsol IT Solutions Pvt. Ltd.", dates: "Jan 2017 – Jun 2018", location: "Hyderabad, India",
+        bullets: [
+          "SQL/Python pipelines from RDBMS to warehouses; 3NF & star schemas for BI.",
+          "CDC-based incremental loads; Airflow scheduling; documentation and SLA monitoring."
+        ]
+      }
+    ];
+
+    const EDUCATION = [
+      { degree: "M.S., Computer Science", school: "Northern Illinois University", location: "DeKalb, IL" },
+      { degree: "B.Tech, Electronics & Communication Engineering", school: "Vignan’s Foundation for Science, Technology & Research", location: "Guntur, India" }
+    ];
+
+    const Section = ({ id, title, children }) => (
+      <section id={id} className="scroll-mt-28 py-12 relative">
+        <motion.h2 variants={fadeUp} initial="hidden" whileInView="show" viewport={{ once: true, margin: "-20%" }} className="text-2xl md:text-3xl font-semibold tracking-tight">
+          <span className={`bg-gradient-to-r ${gradient} bg-clip-text text-transparent`}>{title}</span>
+        </motion.h2>
+        <div className="mt-6">{children}</div>
+        <div className={`mt-10 h-px bg-gradient-to-r ${gradient} opacity-25`} />
+      </section>
+    );
+
+    const Chip = ({ children }) => (
+      <motion.span variants={fadeUp} className="px-3 py-1 rounded-full border text-sm bg-white/10 backdrop-blur transition">{children}</motion.span>
+    );
+
+    const Card = ({ children }) => (
+      <motion.div variants={fadeUp} whileHover={{ y: -3, boxShadow: "0 12px 30px rgba(0,0,0,0.3)" }} className="rounded-2xl border border-white/10 p-5 shadow-sm bg-white/5 backdrop-blur relative overflow-hidden group">
+        <div className="pointer-events-none absolute inset-0 rounded-2xl opacity-0 group-hover:opacity-100 transition-opacity duration-500">
+          <div className={`absolute -inset-[1px] rounded-2xl bg-gradient-to-r ${gradient} blur-[6px]`} />
+        </div>
+        <div className="relative z-10">{children}</div>
+      </motion.div>
+    );
+
+    const ProjectCard = ({ children }) => (
+      <motion.div variants={fadeUp} whileHover={{ y: -3, boxShadow: "0 14px 36px rgba(239,68,68,0.25)" }} className="rounded-2xl border border-white/10 p-5 shadow-sm bg-white/5 backdrop-blur relative overflow-hidden group">
+        <div className="pointer-events-none absolute inset-0 rounded-2xl opacity-0 group-hover:opacity-100 transition-opacity duration-500">
+          <div className="absolute -inset-[1px] rounded-2xl bg-gradient-to-r from-red-600 via-red-500 to-red-400 blur-[8px] opacity-70" />
+        </div>
+        <div className="relative z-10">{children}</div>
+      </motion.div>
+    );
+
+    function Portfolio() {
+      // hash open support
+      useEffect(() => {
+        if (window.location.hash) {
+          const id = window.location.hash.replace("#", "");
+          const el = document.getElementById(id);
+          if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+      }, []);
+
+      return (
+        <div className="dark">
+          <div className="min-h-screen w-full text-slate-100 bg-gradient-to-br from-slate-900 via-slate-950 to-slate-900 relative transition-colors">
+            {/* Background accents */}
+            <div className="pointer-events-none fixed inset-0 -z-10 overflow-hidden">
+              <div className="absolute top-[-6rem] right-[-6rem] w-[28rem] h-[28rem] rounded-full bg-gradient-to-br from-teal-500 via-cyan-500 to-blue-500 opacity-15 blur-3xl"></div>
+              <div className="absolute bottom-[-8rem] left-[-8rem] w-[32rem] h-[32rem] rounded-full bg-gradient-to-tr from-teal-500 via-cyan-500 to-blue-500 opacity-10 blur-3xl"></div>
+            </div>
+
+            {/* Header */}
+            <header className="sticky top-0 z-40 backdrop-blur bg-slate-900/60 border-b border-white/20">
+              <div className="max-w-6xl mx-auto px-4 py-3 flex items-center gap-3 justify-between">
+                <div className="font-bold text-lg">Hemanth T</div>
+                <nav className="hidden md:flex gap-6 text-sm">
+                  {"About,Skills,Projects,Timeline,Education,Contact".split(",").map(link => (
+                    <button key={link}
+                      onClick={() => {
+                        const id = link.toLowerCase();
+                        const el = document.getElementById(id);
+                        if (el) el.scrollIntoView({ behavior: "smooth", block: "start" });
+                        if (history.pushState) history.pushState(null, "", `#${id}`);
+                      }}
+                      className="hover:opacity-70">
+                      {link}
+                    </button>
+                  ))}
+                </nav>
+                <a href="https://www.linkedin.com/in/hemanth-t1966-680065211" target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 text-sm border rounded-xl px-3 py-1.5 bg-white/10">
+                  LinkedIn
+                </a>
+              </div>
+              <div className="h-1 w-full bg-gradient-to-r from-teal-500 via-cyan-500 to-blue-500 opacity-70"></div>
+            </header>
+
+            {/* About */}
+            <section id="about" className="max-w-6xl mx-auto px-4 py-12 md:py-16">
+              <motion.div variants={stagger} initial="hidden" animate="show" className="grid md:grid-cols-3 gap-6 items-start">
+                <motion.div variants={fadeUp} className="md:col-span-2">
+                  <h1 className="text-3xl md:text-5xl font-semibold tracking-tight leading-tight">
+                    <span className="bg-gradient-to-r from-teal-500 via-cyan-500 to-blue-500 bg-clip-text text-transparent">
+                      Senior Software Engineer — Data & Cloud
+                    </span>
+                  </h1>
+                  <p className="text-slate-300 mt-2">Atlanta, Georgia, USA</p>
+                  <div className="mt-6 space-y-4">
+                    {DATA.summary.map((p, i) => (
+                      <motion.p variants={fadeUp} key={i} className="leading-relaxed text-[15px] md:text-base">{p}</motion.p>
+                    ))}
+                  </div>
+                  <motion.div variants={fadeUp} className="mt-6 flex flex-wrap gap-3">
+                    <a href="mailto:hemantht1966@gmail.com" className="inline-flex items-center gap-2 border rounded-xl px-3 py-1.5 text-sm bg-white/10">✉️ hemantht1966@gmail.com</a>
+                    <a href="tel:(984) 230 0123" className="inline-flex items-center gap-2 border rounded-xl px-3 py-1.5 text-sm bg-white/10">📞 (984) 230 0123</a>
+                    <a href="https://www.linkedin.com/in/hemanth-t1966-680065211" target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 border rounded-xl px-3 py-1.5 text-sm bg-white/10">🔗 View LinkedIn</a>
+                  </motion.div>
+                </motion.div>
+                <Card>
+                  <div className="text-sm text-slate-300">Quick Highlights</div>
+                  <ul className="mt-3 list-disc pl-5 space-y-2 text-[15px]">
+                    <li>9 years in IT; 5+ in Data Engineering & Cloud</li>
+                    <li>Real-time pipelines (Kafka/Kinesis), Lakehouse (Databricks/Delta/Snowflake)</li>
+                    <li>Security & Compliance: HIPAA, PCI-DSS, SOX</li>
+                    <li>CI/CD & IaC: Jenkins, Docker, Terraform</li>
+                    <li>Observability: CloudWatch, Grafana, Datadog</li>
+                  </ul>
+                </Card>
+              </motion.div>
+            </section>
+
+            <main className="max-w-6xl mx-auto px-4 pb-24">
+              {/* Skills */}
+              <Section id="skills" title="Skills">
+                <motion.div variants={stagger} initial="hidden" whileInView="show" viewport={{ once: true }} className="grid md:grid-cols-2 gap-6">
+                  <Card>
+                    <h3 className="font-medium mb-3">Programming</h3>
+                    <div className="flex flex-wrap gap-2">{SKILLS.programming.map(s => (<Chip key={s}>{s}</Chip>))}</div>
+                  </Card>
+                  <Card>
+                    <h3 className="font-medium mb-3">Cloud / DevOps</h3>
+                    <div className="flex flex-wrap gap-2">{SKILLS.cloud.map(s => (<Chip key={s}>{s}</Chip>))}</div>
+                  </Card>
+                  <Card>
+                    <h3 className="font-medium mb-3">Databases / Warehousing</h3>
+                    <div className="flex flex-wrap gap-2">{SKILLS.warehousing.map(s => (<Chip key={s}>{s}</Chip>))}</div>
+                  </Card>
+                  <Card>
+                    <h3 className="font-medium mb-3">Frameworks & Tools</h3>
+                    <div className="flex flex-wrap gap-2">{SKILLS.tools.map(s => (<Chip key={s}>{s}</Chip>))}</div>
+                  </Card>
+                  <Card>
+                    <h3 className="font-medium mb-3">Soft Skills</h3>
+                    <div className="flex flex-wrap gap-2">{SKILLS.soft.map(s => (<Chip key={s}>{s}</Chip>))}</div>
+                  </Card>
+                </motion.div>
+              </Section>
+
+              {/* Projects */}
+              <Section id="projects" title="Projects — Case Studies">
+                <motion.div variants={stagger} initial="hidden" whileInView="show" viewport={{ once: true }} className="grid md:grid-cols-2 gap-6">
+                  {PROJECTS.map(p => (
+                    <ProjectCard key={p.title}>
+                      <h3 className="text-lg font-semibold">
+                        <span className="bg-clip-text text-transparent bg-gradient-to-r from-black via-black to-red-600">
+                          {p.title}
+                        </span>
+                      </h3>
+                      <div className="text-slate-300 mt-3 text-sm">Context</div>
+                      <p className="text-[15px] mt-1">{p.context}</p>
+                      <div className="text-slate-300 mt-3 text-sm">My Role & Responsibilities</div>
+                      <p className="text-[15px] mt-1">{p.role}</p>
+                      <div className="text-slate-300 mt-3 text-sm">Tools & Technologies</div>
+                      <div className="mt-1 flex flex-wrap gap-2">{p.tech.map(t => (<Chip key={t}>{t}</Chip>))}</div>
+                      <div className="text-slate-300 mt-3 text-sm">Achievements & Impact</div>
+                      <ul className="mt-1 list-disc pl-5 space-y-1 text-[15px]">{p.impact.map(i => (<li key={i}>{i}</li>))}</ul>
+                    </ProjectCard>
+                  ))}
+                </motion.div>
+              </Section>
+
+              {/* Timeline */}
+              <Section id="timeline" title="Career Timeline">
+                <motion.div variants={stagger} initial="hidden" whileInView="show" viewport={{ once: true }} className="space-y-4">
+                  {EXPERIENCE.map(e => (
+                    <Card key={e.role + e.company}>
+                      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-1">
+                        <h3 className="text-lg font-semibold">{e.role} — {e.company}</h3>
+                        <div className="text-sm text-slate-300">{e.dates} • {e.location}</div>
+                      </div>
+                      <ul className="mt-3 list-disc pl-5 space-y-1 text-[15px]">{e.bullets.map(b => (<li key={b}>{b}</li>))}</ul>
+                    </Card>
+                  ))}
+                </motion.div>
+              </Section>
+
+              {/* Education */}
+              <Section id="education" title="Certifications & Education">
+                <motion.div variants={stagger} initial="hidden" whileInView="show" viewport={{ once: true }} className="grid md:grid-cols-2 gap-6">
+                  <Card>
+                    <h3 className="font-medium mb-2">Education</h3>
+                    <ul className="list-disc pl-5 space-y-1 text-[15px]">
+                      {EDUCATION.map(ed => (<li key={ed.degree}><span className="font-medium">{ed.degree}</span> — {ed.school}, {ed.location}</li>))}
+                    </ul>
+                  </Card>
+                  <Card>
+                    <h3 className="font-medium mb-2">Recommended Certifications</h3>
+                    <ul className="list-disc pl-5 space-y-1 text-[15px]">
+                      <li>AWS Certified Solutions Architect — Associate</li>
+                      <li>Google Professional Data Engineer</li>
+                      <li>Snowflake SnowPro Core</li>
+                      <li>Certified Kubernetes Administrator (CKA)</li>
+                    </ul>
+                  </Card>
+                </motion.div>
+              </Section>
+
+              {/* Contact */}
+              <Section id="contact" title="Contact">
+                <Card>
+                  <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                    <div>
+                      <div className="text-xl font-semibold">Let’s connect</div>
+                      <p className="mt-1 text-slate-300">Open to Sr. Software Engineer / Data Engineering / Cloud roles (C2C / C2H welcome).</p>
+                      <div className="mt-4 flex flex-wrap gap-3">
+                        <a href="mailto:hemantht1966@gmail.com" className="inline-flex items-center gap-2 border rounded-xl px-3 py-1.5 text-sm bg-white/10">✉️ hemantht1966@gmail.com</a>
+                        <a href="tel:(984) 230 0123" className="inline-flex items-center gap-2 border rounded-xl px-3 py-1.5 text-sm bg-white/10">📞 (984) 230 0123</a>
+                        <a href="https://www.linkedin.com/in/hemanth-t1966-680065211" target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 border rounded-xl px-3 py-1.5 text-sm bg-white/10">🔗 LinkedIn Profile</a>
+                      </div>
+                    </div>
+                    <a href="#" onclick="window.print(); return false;" className="inline-flex items-center gap-2 border rounded-xl px-4 py-2 text-sm bg-white/10">⬇️ Save as PDF</a>
+                  </div>
+                </Card>
+              </Section>
+            </main>
+
+            <footer className="border-t border-white/10 py-8 text-center text-sm text-slate-400">
+              © <span id="year"></span> Hemanth T. Built with React, Framer Motion & React Three Fiber.
+            </footer>
+          </div>
+        </div>
+      );
+    }
+
+    function App() {
+      const [showIntro, setShowIntro] = useState(true);
+      useEffect(() => { document.getElementById("year").textContent = String(new Date().getFullYear()); }, []);
+      return (
+        <div className="relative">
+          {showIntro && <Opening3D onComplete={() => setShowIntro(false)} />}
+          {!showIntro && <Portfolio />}
+        </div>
+      );
+    }
+
+    createRoot(document.getElementById("root")).render(<App />);
+  </script>
+</body>
+</html>
